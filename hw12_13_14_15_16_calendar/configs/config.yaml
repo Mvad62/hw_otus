@@ -1,5 +1,14 @@
-[logger]
-level = "INFO"
+logger:
+  level: "info"
+  output: "./calendar.log"
 
-# TODO
-# ...
+http:
+  host: "0.0.0.0"
+  port: "8080"
+
+storage:
+  # driver выбирает реализацию хранилища: "memory" или "sql".
+  driver: "memory"
+  sql:
+    # Используется только при driver == "sql". Формат — PostgreSQL DSN.
+    dsn: "postgres://postgres:password@localhost:5435/calendar?sslmode=disable"
