@@ -1,0 +1,60 @@
+version: "2"
+run:
+  tests: true
+linters:
+  default: standard
+  enable:
+    - goconst
+    - gocritic
+    - lll
+    - misspell
+    - revive
+    - unconvert
+  disable:
+    - depguard
+  settings:
+    goconst:
+      min-len: 4
+      min-occurrences: 4
+    gocritic:
+      disabled-checks:
+        - ifElseChain
+        - singleCaseSwitch
+    lll:
+      line-length: 140
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      - linters:
+          - goconst
+          - lll
+        path: _test\.go
+      # //nolint:gocritic для os.Exit внутри main допустим.
+      - linters:
+          - gocritic
+        path: cmd/calendar/main.go
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
+formatters:
+  enable:
+    - gci
+    - gofmt
+  settings:
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/fixme_my_friend/hw12_13_14_15_calendar)
+  exclusions:
+    generated: lax
+    paths:
+      - third_party$
+      - builtin$
+      - examples$
