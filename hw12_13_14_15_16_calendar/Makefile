@@ -66,7 +66,7 @@ migrate:
 
 install-lint-deps:
 	@if ! command -v golangci-lint >/dev/null 2>&1 || ! golangci-lint --version | grep -q 'version 2.15.0'; then \
-		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(shell go env GOPATH)/bin v2.15.0; \
+		GOBIN="$(shell go env GOPATH)/bin" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0; \
 	fi
 
 lint: install-lint-deps
