@@ -65,9 +65,11 @@ migrate:
 	goose -dir ./migrations postgres "$(POSTGRES_DSN)" up
 
 install-lint-deps:
-	(which golangci-lint > /dev/null) || curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(shell go env GOPATH)/bin v1.63.4
+	@if ! command -v golangci-lint >/dev/null 2>&1 || ! golangci-lint --version | grep -q 'version 2.15.0'; then \
+		curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(shell go env GOPATH)/bin v2.15.0; \
+	fi
 
 lint: install-lint-deps
-	golangci-lint run ./...
+	golangci-lint run --timeout=2m ./...
 
 .PHONY: build run build-img run-img version test test-integration lint migrate
