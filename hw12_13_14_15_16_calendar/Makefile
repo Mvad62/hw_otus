@@ -4,14 +4,15 @@ DOCKER_IMG="calendar:develop"
 GIT_HASH := $(shell git log --format="%h" -n 1)
 LDFLAGS := -X main.release="develop" -X main.buildDate=$(shell date -u +%Y-%m-%dT%H:%M:%S) -X main.gitHash=$(GIT_HASH)
 
-#Postrges
+#Postgres
 POSTGRES_USER ?= postgres
 POSTGRES_PASSWORD ?= password
-POSTGRES_DB ?= backend
+POSTGRES_DB ?= calendar
 POSTGRES_PORT ?= 5435
 POSTGRES_CONTAINER := postgres-calendar
+POSTGRES_DSN ?= postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(POSTGRES_PORT)/$(POSTGRES_DB)?sslmode=disable
 
-#Rabbit
+#RabbitMQ
 RABBIT_USER ?= rabbit
 RABBIT_PASSWORD ?= password
 RABBIT_PORT ?= 5672
@@ -40,7 +41,7 @@ build:
 	go build -v -o $(BIN) -ldflags "$(LDFLAGS)" ./cmd/calendar
 
 run: build
-	$(BIN) -config ./configs/config.toml
+	$(BIN) -config ./configs/config.yaml
 
 build-img:
 	docker build \
@@ -55,12 +56,20 @@ version: build
 	$(BIN) version
 
 test:
-	go test -race ./internal/... ./pkg/...
+	go test -race ./...
+
+test-integration:
+	go test -race ./internal/storage/sql
+
+migrate:
+	goose -dir ./migrations postgres "$(POSTGRES_DSN)" up
 
 install-lint-deps:
-	(which golangci-lint > /dev/null) || curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/master/install.sh | sh -s -- -b $(shell go env GOPATH)/bin v1.57.2
+	@if ! command -v golangci-lint >/dev/null 2>&1 || ! golangci-lint --version | grep -q 'version 2.15.0'; then \
+		GOBIN="$(shell go env GOPATH)/bin" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0; \
+	fi
 
 lint: install-lint-deps
-	golangci-lint run ./...
+	golangci-lint run --timeout=2m ./...
 
-.PHONY: build run build-img run-img version test lint
+.PHONY: build run build-img run-img version test test-integration lint migrate
