@@ -74,6 +74,37 @@ func TestStorage_CreateConcurrentSlot(t *testing.T) {
 	}
 }
 
+func TestStorage_CreateRejectsDuplicateID(t *testing.T) {
+	s := testStorage(t)
+	ctx := context.Background()
+	userID := fmt.Sprintf("sql-dup-%d", time.Now().UnixNano())
+	otherUserID := userID + "-other"
+
+	t.Cleanup(func() {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM events WHERE user_id IN ($1, $2)`, userID, otherUserID)
+	})
+
+	event := storage.Event{
+		ID:       fmt.Sprintf("%s-event", userID),
+		Title:    "первое",
+		Start:    time.Now().UTC().Add(time.Hour).Truncate(time.Second),
+		Duration: time.Hour,
+		UserID:   userID,
+	}
+	if err := s.Create(ctx, event); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	// Другой пользователь и другое время: PRIMARY KEY должен дать
+	// storage.ErrAlreadyExists, а не сырую ошибку БД.
+	clash := event
+	clash.UserID = otherUserID
+	clash.Title = "чужое"
+	if err := s.Create(ctx, clash); !errors.Is(err, storage.ErrAlreadyExists) {
+		t.Fatalf("duplicate id Create: want ErrAlreadyExists, got %v", err)
+	}
+}
+
 func TestStorage_FractionalDuration(t *testing.T) {
 	s := testStorage(t)
 	ctx := context.Background()

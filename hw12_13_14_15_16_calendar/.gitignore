@@ -1,2 +1,4 @@
 logs/
 bin/
+# Файл логов, который сервис пишет по умолчанию (logger.output в configs/config.yaml).
+*.log

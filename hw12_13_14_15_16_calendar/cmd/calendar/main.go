@@ -7,14 +7,22 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/app"
 	"github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/logger"
+	internalgrpc "github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/server/grpc"
 	internalhttp "github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/server/http"
 	"github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/storage"
 	memorystorage "github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/storage/memory"
 	sqlstorage "github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/storage/sql"
 )
+
+// cleanupTimeout — время, данное на освобождение ресурсов после остановки
+// обоих серверов.
+const cleanupTimeout = 3 * time.Second
 
 var configFile string
 
@@ -54,18 +62,40 @@ func run() error {
 	}
 
 	calendar := app.New(logg, store)
-	server := internalhttp.NewServer(logg, calendar, cfg.HTTP.Address())
-	server.RegisterOnStop(func(ctx context.Context) error { return closeStore(ctx) })
-	server.RegisterOnStop(func(context.Context) error { return logg.Close() })
+	httpSrv := internalhttp.NewServer(logg, calendar, cfg.HTTP.Address())
+	grpcSrv := internalgrpc.NewServer(logg, calendar, cfg.GRPC.Address())
 
 	ctx, cancel := signal.NotifyContext(context.Background(),
 		syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 
-	logg.Info("calendar is running", "config", configFile, "driver", cfg.Storage.Driver)
+	logg.Info("calendar is running",
+		"config", configFile,
+		"driver", cfg.Storage.Driver,
+		"http", cfg.HTTP.Address(),
+		"grpc", cfg.GRPC.Address(),
+	)
 
-	if err := server.Start(ctx); err != nil {
-		return fmt.Errorf("failed to start http server: %w", err)
+	// Оба сервера живут в одной группе: падение одного останавливает второй.
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.Go(func() error { return httpSrv.Start(groupCtx) })
+	group.Go(func() error { return grpcSrv.Start(groupCtx) })
+	serverErr := group.Wait()
+
+	// Хранилище и логгер общие для обоих серверов, поэтому закрываем их тут,
+	// после полной остановки.
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), cleanupTimeout)
+	defer cleanupCancel()
+
+	if err := closeStore(cleanupCtx); err != nil {
+		logg.Error("failed to close storage", "err", err)
+	}
+	if err := logg.Close(); err != nil {
+		fmt.Fprintf(os.Stderr, "failed to close logger: %v\n", err)
+	}
+
+	if serverErr != nil {
+		return fmt.Errorf("calendar servers stopped: %w", serverErr)
 	}
 	return nil
 }
