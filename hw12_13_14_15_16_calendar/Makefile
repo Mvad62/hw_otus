@@ -19,6 +19,12 @@ RABBIT_PORT ?= 5672
 RABBIT_PORT_UI ?= 15672
 RABBIT_CONTAINER := rabbitmq
 
+#Protobuf / gRPC (ДЗ13)
+BUF_VERSION ?= v1.50.0
+PROTOC_GEN_GO_VERSION ?= v1.36.12
+PROTOC_GEN_GRPC_VERSION ?= v1.5.1
+GOBIN := $(shell go env GOPATH)/bin
+
 
 run-postgres:
 	docker run -d --name $(POSTGRES_CONTAINER) \
@@ -64,6 +70,24 @@ test-integration:
 migrate:
 	goose -dir ./migrations postgres "$(POSTGRES_DSN)" up
 
+# Ставит рядом с кодом компилятор protobuf (buf) и плагины go/go-grpc.
+# protoc как бинарник не нужен: buf умеет компилировать .proto сам.
+install-proto-deps:
+	@if ! command -v buf >/dev/null 2>&1; then \
+		GOBIN="$(GOBIN)" go install github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION); \
+	fi
+	@if ! command -v protoc-gen-go >/dev/null 2>&1; then \
+		GOBIN="$(GOBIN)" go install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION); \
+	fi
+	@if ! command -v protoc-gen-go-grpc >/dev/null 2>&1; then \
+		GOBIN="$(GOBIN)" go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@$(PROTOC_GEN_GRPC_VERSION); \
+	fi
+
+# generate - генерация кода gRPC-сервера из Protobuf-спецификаций (ДЗ13).
+# Директива //go:generate объявлена в пакете api (api/generate.go).
+generate: install-proto-deps
+	PATH="$(GOBIN):$$PATH" go generate ./...
+
 install-lint-deps:
 	@if ! command -v golangci-lint >/dev/null 2>&1 || ! golangci-lint --version | grep -q 'version 2.15.0'; then \
 		GOBIN="$(shell go env GOPATH)/bin" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0; \
@@ -72,4 +96,4 @@ install-lint-deps:
 lint: install-lint-deps
 	golangci-lint run --timeout=2m ./...
 
-.PHONY: build run build-img run-img version test test-integration lint migrate
+.PHONY: build run build-img run-img version test test-integration lint migrate generate install-proto-deps install-lint-deps

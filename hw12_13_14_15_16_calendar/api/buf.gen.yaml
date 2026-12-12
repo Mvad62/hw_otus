@@ -1,0 +1,15 @@
+# Настройка генерации Go-кода из protobuf-спецификаций.
+# Запускается через `make generate` -> `go generate ./...` (см. api/generate.go),
+# рабочая директория при этом — api/.
+version: v1
+
+plugins:
+  # Сообщения protobuf.
+  - plugin: go
+    out: .
+    opt: paths=source_relative
+
+  # Клиентская и серверная обвязка gRPC.
+  - plugin: go-grpc
+    out: .
+    opt: paths=source_relative
