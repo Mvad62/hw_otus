@@ -1,0 +1,121 @@
+syntax = "proto3";
+
+package event.v1;
+
+option go_package = "github.com/fixme_my_friend/hw12_13_14_15_calendar/api/event/v1;eventv1";
+
+import "google/protobuf/timestamp.proto";
+import "event/v1/event.proto";
+
+// EventService — gRPC-фасад над методами календаря. Набор повторяет
+// интерфейс хранилища (Create/Update/Delete/Get/List) плюс методы ТЗ
+// «события на день / неделю / месяц».
+service EventService {
+  // CreateEvent добавляет событие. Сервер назначает id, если он не передан.
+  rpc CreateEvent(CreateEventRequest) returns (CreateEventResponse);
+
+  // UpdateEvent полностью заменяет событие с указанным id.
+  rpc UpdateEvent(UpdateEventRequest) returns (UpdateEventResponse);
+
+  // DeleteEvent удаляет событие по id.
+  rpc DeleteEvent(DeleteEventRequest) returns (DeleteEventResponse);
+
+  // GetEvent возвращает одно событие по id.
+  rpc GetEvent(GetEventRequest) returns (GetEventResponse);
+
+  // ListEvents отдаёт события пользователя, пересекающиеся с [from, to).
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse);
+
+  // ListEventsByDay — события на сутки, содержащие указанный день.
+  rpc ListEventsByDay(ListEventsByDayRequest) returns (ListEventsByDayResponse);
+
+  // ListEventsByWeek — события на неделю (понедельник — воскресенье),
+  // содержащую указанный день.
+  rpc ListEventsByWeek(ListEventsByWeekRequest) returns (ListEventsByWeekResponse);
+
+  // ListEventsByMonth — события на календарный месяц, содержащий указанный день.
+  rpc ListEventsByMonth(ListEventsByMonthRequest) returns (ListEventsByMonthResponse);
+}
+
+// CreateEventRequest — событие для создания; поле id может быть пустым.
+message CreateEventRequest {
+  Event event = 1;
+}
+
+// CreateEventResponse — созданное событие с назначенным идентификатором.
+message CreateEventResponse {
+  Event event = 1;
+}
+
+// UpdateEventRequest — новая версия события; id обязателен.
+message UpdateEventRequest {
+  Event event = 1;
+}
+
+// UpdateEventResponse — сохранённая версия события.
+message UpdateEventResponse {
+  Event event = 1;
+}
+
+// DeleteEventRequest — идентификатор удаляемого события.
+message DeleteEventRequest {
+  string id = 1;
+}
+
+// DeleteEventResponse — пустой ответ; код статуса gRPC и есть результат.
+message DeleteEventResponse {}
+
+// GetEventRequest — идентификатор нужного события.
+message GetEventRequest {
+  string id = 1;
+}
+
+// GetEventResponse — найденное событие.
+message GetEventResponse {
+  Event event = 1;
+}
+
+// ListEventsRequest — произвольный интервал [from, to) для пользователя.
+message ListEventsRequest {
+  string user_id = 1;
+  google.protobuf.Timestamp from = 2;
+  google.protobuf.Timestamp to = 3;
+}
+
+// ListEventsResponse — список событий, отсортированный по времени начала.
+message ListEventsResponse {
+  repeated Event events = 1;
+}
+
+// ListEventsByDayRequest — день, сутки которого нужно отдать.
+message ListEventsByDayRequest {
+  string user_id = 1;
+  google.protobuf.Timestamp date = 2;
+}
+
+// ListEventsByDayResponse — события за соответствующие сутки.
+message ListEventsByDayResponse {
+  repeated Event events = 1;
+}
+
+// ListEventsByWeekRequest — любой день нужной недели.
+message ListEventsByWeekRequest {
+  string user_id = 1;
+  google.protobuf.Timestamp date = 2;
+}
+
+// ListEventsByWeekResponse — события за соответствующую неделю.
+message ListEventsByWeekResponse {
+  repeated Event events = 1;
+}
+
+// ListEventsByMonthRequest — любой день нужного месяца.
+message ListEventsByMonthRequest {
+  string user_id = 1;
+  google.protobuf.Timestamp date = 2;
+}
+
+// ListEventsByMonthResponse — события за соответствующий месяц.
+message ListEventsByMonthResponse {
+  repeated Event events = 1;
+}

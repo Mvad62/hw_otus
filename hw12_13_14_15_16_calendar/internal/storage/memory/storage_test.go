@@ -96,6 +96,31 @@ func TestStorage_DateBusy_OnCreate(t *testing.T) {
 	}
 }
 
+func TestStorage_CreateRejectsDuplicateID(t *testing.T) {
+	ctx := context.Background()
+	s := New()
+	base := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	if err := s.Create(ctx, newEvent("dup", "u1", base, time.Hour)); err != nil {
+		t.Fatalf("seed Create: %v", err)
+	}
+
+	// Другое время и другой пользователь: расписание свободно, но ID занят.
+	clash := newEvent("dup", "u2", base.Add(24*time.Hour), time.Hour)
+	clash.Title = "чужое"
+	if err := s.Create(ctx, clash); !errors.Is(err, storage.ErrAlreadyExists) {
+		t.Fatalf("duplicate id Create: want ErrAlreadyExists, got %v", err)
+	}
+
+	got, err := s.Get(ctx, "dup")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if got.Title != "event-dup" || got.UserID != "u1" {
+		t.Fatalf("original event was overwritten: %+v", got)
+	}
+}
+
 func TestStorage_DateBusy_OnUpdate(t *testing.T) {
 	ctx := context.Background()
 	s := New()

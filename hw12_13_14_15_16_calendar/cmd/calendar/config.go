@@ -12,6 +12,7 @@ import (
 type Config struct {
 	Logger  LoggerConf  `mapstructure:"logger"`
 	HTTP    HTTPConf    `mapstructure:"http"`
+	GRPC    GRPCConf    `mapstructure:"grpc"`
 	Storage StorageConf `mapstructure:"storage"`
 }
 
@@ -29,7 +30,25 @@ type HTTPConf struct {
 
 // Address возвращает строку "host:port" в формате, пригодном для http.Server.Addr.
 func (h HTTPConf) Address() string {
-	return strings.TrimSuffix(h.Host, ":") + ":" + strings.TrimPrefix(h.Port, ":")
+	return netAddress(h.Host, h.Port)
+}
+
+// GRPCConf — параметры gRPC-сервера. Хост и порт отдельны от HTTP, потому что
+// оба сервера запускаются одновременно (ДЗ13).
+type GRPCConf struct {
+	Host string `mapstructure:"host"`
+	Port string `mapstructure:"port"`
+}
+
+// Address возвращает строку "host:port" для net.Listen.
+func (g GRPCConf) Address() string {
+	return netAddress(g.Host, g.Port)
+}
+
+// netAddress склеивает хост и порт, не завися от того, написал ли пользователь
+// ведущее двоеточие в конфиге.
+func netAddress(host, port string) string {
+	return strings.TrimSuffix(host, ":") + ":" + strings.TrimPrefix(port, ":")
 }
 
 // StorageConf — выбор и параметры реализации хранилища.
@@ -56,6 +75,8 @@ func NewConfig(path string) (Config, error) {
 	v.SetDefault("logger.output", "./calendar.log")
 	v.SetDefault("http.host", "0.0.0.0")
 	v.SetDefault("http.port", "8080")
+	v.SetDefault("grpc.host", "0.0.0.0")
+	v.SetDefault("grpc.port", "8090")
 	v.SetDefault("storage.driver", "memory")
 
 	if err := v.ReadInConfig(); err != nil {
@@ -84,6 +105,9 @@ func (c Config) validate() error {
 	}
 	if c.HTTP.Port == "" {
 		return fmt.Errorf("http.port is required")
+	}
+	if c.GRPC.Port == "" {
+		return fmt.Errorf("grpc.port is required")
 	}
 	return nil
 }

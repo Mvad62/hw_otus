@@ -21,12 +21,18 @@ func New() *Storage {
 	return &Storage{events: make(map[string]storage.Event)}
 }
 
-// Create сохраняет новое событие. Возвращает storage.ErrDateBusy, если у того
-// же пользователя уже есть событие, пересекающее запрошенное время.
+// Create сохраняет новое событие. Возвращает storage.ErrAlreadyExists, если
+// событие с таким ID уже есть, и storage.ErrDateBusy, если у того же
+// пользователя уже есть событие, пересекающее запрошенное время.
 func (s *Storage) Create(_ context.Context, event storage.Event) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Дубликат ID проверяем до пересечений: create не должен перезаписывать
+	// чужую запись, даже если её время не конфликтует.
+	if _, exists := s.events[event.ID]; exists {
+		return storage.ErrAlreadyExists
+	}
 	for _, existing := range s.events {
 		if existing.UserID == event.UserID && overlaps(existing, event) {
 			return storage.ErrDateBusy

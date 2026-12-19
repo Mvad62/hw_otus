@@ -9,8 +9,9 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	// Регистрация драйвера database/sql «postgres».
-	_ "github.com/lib/pq"
+	// Регистрация драйвера database/sql «postgres»; тип pq.Error нужен,
+	// чтобы отличать нарушение уникальности от прочих ошибок БД.
+	"github.com/lib/pq"
 	"github.com/pressly/goose/v3"
 
 	"github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/storage"
@@ -94,7 +95,7 @@ const selectColumns = `
 	EXTRACT(EPOCH FROM notify_before)::DOUBLE PRECISION AS notify_secs`
 
 // Create вставляет новое событие, отвергая пересечения по времени у одного
-// и того же пользователя.
+// и того же пользователя и занятый ID.
 func (s *Storage) Create(ctx context.Context, event storage.Event) error {
 	// Проверка пересечений должна быть атомарной. Одна команда не умеет
 	// и проверить, и вставить, поэтому сериализуем через транзакцию.
@@ -118,6 +119,11 @@ func (s *Storage) Create(ctx context.Context, event storage.Event) error {
 	)
 	if err != nil {
 		_ = tx.Rollback()
+		// PRIMARY KEY ловит дубликат ID, который не виден проверке пересечений,
+		// если событие с этим ID принадлежит другому пользователю.
+		if isUniqueViolation(err) {
+			return storage.ErrAlreadyExists
+		}
 		return fmt.Errorf("insert event: %w", err)
 	}
 	return tx.Commit()
@@ -250,6 +256,13 @@ func assertNoOverlap(
 		return storage.ErrDateBusy
 	}
 	return nil
+}
+
+// isUniqueViolation сообщает, что ошибка БД — нарушение уникальности
+// (SQLSTATE 23505): так PRIMARY KEY сигнализирует о занятом ID события.
+func isUniqueViolation(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "23505"
 }
 
 func nullableStr(s string) any {

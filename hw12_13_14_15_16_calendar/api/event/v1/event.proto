@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package event.v1;
+
+option go_package = "github.com/fixme_my_friend/hw12_13_14_15_calendar/api/event/v1;eventv1";
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+// Event — календарное событие. Вынесен в отдельный message, потому что
+// используется в ответах большинства методов сервиса.
+//
+// Соответствует доменной сущности internal/storage.Event.
+message Event {
+  // id — уникальный идентификатор события (UUID v4). При создании может быть
+  // пустым: сервер назначает сам и возвращает в ответе.
+  string id = 1;
+
+  // title — короткий заголовок события, обязательное поле.
+  string title = 2;
+
+  // description — необязательное длинное описание события.
+  string description = 3;
+
+  // start — дата и время начала события.
+  google.protobuf.Timestamp start = 4;
+
+  // duration — длительность события; момент окончания = start + duration.
+  google.protobuf.Duration duration = 5;
+
+  // user_id — владелец события. Авторизации в сервисе нет, идентификатор
+  // передаётся клиентом (в запросе либо в metadata заголовком x-user-id).
+  string user_id = 6;
+
+  // notify_before — за сколько до события выслать уведомление.
+  // Null или нулевая длительность означают «уведомление не требуется».
+  google.protobuf.Duration notify_before = 7;
+}

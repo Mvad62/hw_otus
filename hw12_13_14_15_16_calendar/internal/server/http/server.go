@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"time"
+
+	"github.com/fixme_my_friend/hw12_13_14_15_calendar/internal/storage"
 )
 
 // Logger — узкий контракт логирования, необходимый HTTP-серверу.
@@ -18,13 +20,27 @@ type Logger interface {
 	Error(msg string, args ...any)
 }
 
-// Application — минимальная поверхность прикладного слоя, нужная HTTP-серверу
-// на этом этапе. Специально оставлена маленькой — ДЗ13/14 расширят её.
+// Application — поверхность прикладного слоя, которую сервер выставляет
+// наружу как HTTP API. Реализована *app.App; сервер знает только про интерфейс,
+// поэтому календарь не зависит от кода серверов.
 type Application interface {
-	// Ping — заглушка для /hello, подтверждающая связность со слоем app.
-	// Побочных эффектов не имеет.
-	Ping() string
+	CreateEvent(ctx context.Context, event storage.Event) (storage.Event, error)
+	UpdateEvent(ctx context.Context, event storage.Event) error
+	DeleteEvent(ctx context.Context, id string) error
+	GetEvent(ctx context.Context, id string) (storage.Event, error)
+	ListEvents(ctx context.Context, userID string, start, end time.Time) ([]storage.Event, error)
+	ListEventsForDay(ctx context.Context, userID string, day time.Time) ([]storage.Event, error)
+	ListEventsForWeek(ctx context.Context, userID string, day time.Time) ([]storage.Event, error)
+	ListEventsForMonth(ctx context.Context, userID string, day time.Time) ([]storage.Event, error)
 }
+
+// Время жизни одного запроса и ожидания активного соединения при остановке.
+const (
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 10 * time.Second
+	writeTimeout      = 15 * time.Second
+	shutdownTimeout   = 3 * time.Second
+)
 
 // Server оборачивает net/http и предоставляет корректный старт/остановку.
 type Server struct {
@@ -32,7 +48,6 @@ type Server struct {
 	app     Application
 	addr    string
 	httpSrv *http.Server
-	onStop  []func(ctx context.Context) error
 }
 
 // NewServer создаёт HTTP-сервер, слушающий addr ("host:port").
@@ -41,29 +56,18 @@ func NewServer(logger Logger, app Application, addr string) *Server {
 		logger: logger,
 		app:    app,
 		addr:   addr,
-		onStop: nil,
 	}
-}
-
-// RegisterOnStop добавляет функцию очистки, вызываемую после остановки
-// слушателя (например, для закрытия соединения с хранилищем).
-func (s *Server) RegisterOnStop(fn func(ctx context.Context) error) {
-	s.onStop = append(s.onStop, fn)
 }
 
 // Start строит роутер, навешивает middleware и обслуживает запросы до
 // отмены ctx либо фатальной ошибки. Метод блокирующий.
 func (s *Server) Start(ctx context.Context) error {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/hello", s.handleHello)
-	mux.HandleFunc("/", s.handleRoot)
-
-	handler := loggingMiddleware(s.logger, mux)
-
 	s.httpSrv = &http.Server{
 		Addr:              s.addr,
-		Handler:           handler,
-		ReadHeaderTimeout: 5 * time.Second,
+		Handler:           s.routes(),
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
 		BaseContext:       func(_ net.Listener) context.Context { return ctx },
 	}
 
@@ -79,55 +83,35 @@ func (s *Server) Start(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer shutdownCancel()
-		if err := s.Stop(shutdownCtx); err != nil {
+		if err := s.stopWithContext(); err != nil {
 			s.logger.Error("failed to stop http server", "err", err)
 		}
 		return nil
 	case err := <-errCh:
-		shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 3*time.Second)
-		defer shutdownCancel()
-		if stopErr := s.Stop(shutdownCtx); stopErr != nil {
+		if stopErr := s.stopWithContext(); stopErr != nil {
 			s.logger.Error("failed to stop http server", "err", stopErr)
 		}
 		return err
 	}
 }
 
-// Stop корректно завершает сервер и вызывает зарегистрированные cleanup-хуки.
+// stopWithContext останавливает сервер с ограниченным по времени контекстом.
+func (s *Server) stopWithContext() error {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	return s.Stop(ctx)
+}
+
+// Stop корректно завершает приём запросов. Освобождение общих ресурсов
+// (хранилище, логгер) лежит на вызывающем коде — см. cmd/calendar/main.go,
+// потому что эти ресурсы разделяются с gRPC-сервером.
 func (s *Server) Stop(ctx context.Context) error {
-	var stopErr error
-	if s.httpSrv != nil {
-		if err := s.httpSrv.Shutdown(ctx); err != nil {
-			s.logger.Error("http server shutdown failed", "err", err)
-			stopErr = err
-		}
+	if s.httpSrv == nil {
+		return nil
 	}
-	for _, fn := range s.onStop {
-		if err := fn(ctx); err != nil {
-			s.logger.Error("on-stop hook failed", "err", err)
-			if stopErr == nil {
-				stopErr = err
-			}
-		}
+	if err := s.httpSrv.Shutdown(ctx); err != nil {
+		s.logger.Error("http server shutdown failed", "err", err)
+		return fmt.Errorf("http server shutdown: %w", err)
 	}
-	return stopErr
-}
-
-func (s *Server) handleHello(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = fmt.Fprintf(w, "Hello, world! %s\n", s.app.Ping())
-	_ = r
-}
-
-func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte("calendar\n"))
+	return nil
 }
