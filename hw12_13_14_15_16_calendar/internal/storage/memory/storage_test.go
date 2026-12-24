@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -284,4 +285,131 @@ func ids(events []storage.Event) []string {
 		out = append(out, e.ID)
 	}
 	return out
+}
+
+func TestStorage_ListDueNotifications(t *testing.T) {
+	ctx := context.Background()
+	s := New()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	// Due: notify moment (start - notify_before) has arrived.
+	due := newEvent("due", "u1", now.Add(30*time.Minute), time.Hour)
+	due.NotifyBefore = time.Hour
+	// Not due: notify moment is still in the future.
+	future := newEvent("future", "u1", now.Add(3*time.Hour), time.Hour)
+	future.NotifyBefore = time.Hour
+	// No notification configured (start later to avoid overlap with due).
+	plain := newEvent("plain", "u1", now.Add(5*time.Hour), time.Hour)
+	// NotifyBefore == 0 is treated as "absent".
+	zero := newEvent("zero", "u1", now.Add(7*time.Hour), time.Hour)
+	zero.NotifyBefore = 0
+
+	for _, ev := range []storage.Event{due, future, plain, zero} {
+		if err := s.Create(ctx, ev); err != nil {
+			t.Fatalf("Create(%s): %v", ev.ID, err)
+		}
+	}
+
+	got, err := s.ListDueNotifications(ctx, now)
+	if err != nil {
+		t.Fatalf("ListDueNotifications: %v", err)
+	}
+	if want := "due"; strings.Join(ids(got), ",") != want {
+		t.Fatalf("due events = %v, want %q", ids(got), want)
+	}
+
+	if err := s.MarkNotified(ctx, "due", now); err != nil {
+		t.Fatalf("MarkNotified: %v", err)
+	}
+	got, err = s.ListDueNotifications(ctx, now)
+	if err != nil {
+		t.Fatalf("ListDueNotifications after mark: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("after MarkNotified want empty, got %v", ids(got))
+	}
+}
+
+func TestStorage_UpdateResetsNotifiedAt(t *testing.T) {
+	ctx := context.Background()
+	s := New()
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+
+	event := newEvent("updated", "u1", now.Add(30*time.Minute), time.Hour)
+	event.NotifyBefore = time.Hour
+	if err := s.Create(ctx, event); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := s.MarkNotified(ctx, event.ID, now); err != nil {
+		t.Fatalf("MarkNotified: %v", err)
+	}
+
+	event.Title = "updated title"
+	if err := s.Update(ctx, event); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	got, err := s.ListDueNotifications(ctx, now)
+	if err != nil {
+		t.Fatalf("ListDueNotifications: %v", err)
+	}
+	if want := "updated"; strings.Join(ids(got), ",") != want {
+		t.Fatalf("due events after Update = %v, want %q", ids(got), want)
+	}
+}
+
+func TestStorage_MarkNotified_Unknown(t *testing.T) {
+	s := New()
+	if err := s.MarkNotified(context.Background(), "missing", time.Now()); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("MarkNotified unknown: want ErrNotFound, got %v", err)
+	}
+}
+
+func TestStorage_DeleteOlderThan(t *testing.T) {
+	ctx := context.Background()
+	s := New()
+	cutoff := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+
+	old := newEvent("old", "u1", cutoff.Add(-time.Hour), time.Hour)
+	old.NotifyBefore = time.Hour
+	boundary := newEvent("boundary", "u1", cutoff, time.Hour)
+	fresh := newEvent("fresh", "u1", cutoff.Add(time.Hour), time.Hour)
+
+	for _, ev := range []storage.Event{old, boundary, fresh} {
+		if err := s.Create(ctx, ev); err != nil {
+			t.Fatalf("Create(%s): %v", ev.ID, err)
+		}
+	}
+
+	deleted, err := s.DeleteOlderThan(ctx, cutoff)
+	if err != nil {
+		t.Fatalf("DeleteOlderThan: %v", err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted = %d, want 1", deleted)
+	}
+	if _, err := s.Get(ctx, "old"); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("old event should be gone, got %v", err)
+	}
+	if _, err := s.Get(ctx, "boundary"); err != nil {
+		t.Fatalf("boundary event should remain: %v", err)
+	}
+	if _, err := s.Get(ctx, "fresh"); err != nil {
+		t.Fatalf("fresh event should remain: %v", err)
+	}
+
+	// Marked notification for a deleted event must not resurrect the mark.
+	if err := s.MarkNotified(ctx, "fresh", time.Now()); err != nil {
+		t.Fatalf("MarkNotified: %v", err)
+	}
+	if _, err := s.DeleteOlderThan(ctx, cutoff.Add(2*time.Hour)); err != nil {
+		t.Fatalf("DeleteOlderThan: %v", err)
+	}
+	got, err := s.ListDueNotifications(ctx, time.Now().Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("ListDueNotifications: %v", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("after full cleanup want empty, got %v", ids(got))
+	}
 }
