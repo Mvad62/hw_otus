@@ -1,0 +1,9 @@
+logger:
+  level: "info"
+  output: "stdout"
+
+queue:
+  url: "amqp://rabbit:password@localhost:5672/"
+  exchange: "calendar.notifications"
+  queue: "calendar.notifications"
+  routing_key: "notification"
