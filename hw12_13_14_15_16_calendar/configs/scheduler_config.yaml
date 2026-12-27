@@ -1,0 +1,18 @@
+logger:
+  level: "info"
+  output: "stdout"
+
+storage:
+  driver: "sql"
+  sql:
+    dsn: "postgres://postgres:password@localhost:5435/calendar?sslmode=disable"
+
+queue:
+  url: "amqp://rabbit:password@localhost:5672/"
+  exchange: "calendar.notifications"
+  queue: "calendar.notifications"
+  routing_key: "notification"
+
+scheduler:
+  scan_interval: "1m"
+  retain: "8760h"

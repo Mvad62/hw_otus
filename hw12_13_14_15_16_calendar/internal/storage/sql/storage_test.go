@@ -132,3 +132,45 @@ func TestStorage_FractionalDuration(t *testing.T) {
 		t.Fatalf("Duration = %v, want %v", got.Duration, event.Duration)
 	}
 }
+
+func TestStorage_UpdateResetsNotifiedAt(t *testing.T) {
+	s := testStorage(t)
+	ctx := context.Background()
+	userID := fmt.Sprintf("sql-update-notified-%d", time.Now().UnixNano())
+	now := time.Now().UTC().Truncate(time.Second)
+	event := storage.Event{
+		ID:           fmt.Sprintf("%s-event", userID),
+		Title:        "before",
+		Start:        now.Add(30 * time.Minute),
+		Duration:     time.Hour,
+		UserID:       userID,
+		NotifyBefore: time.Hour,
+	}
+
+	t.Cleanup(func() {
+		_, _ = s.db.ExecContext(ctx, `DELETE FROM events WHERE user_id = $1`, userID)
+	})
+
+	if err := s.Create(ctx, event); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := s.MarkNotified(ctx, event.ID, now); err != nil {
+		t.Fatalf("MarkNotified: %v", err)
+	}
+
+	event.Title = "after"
+	if err := s.Update(ctx, event); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	got, err := s.ListDueNotifications(ctx, now)
+	if err != nil {
+		t.Fatalf("ListDueNotifications: %v", err)
+	}
+	for _, item := range got {
+		if item.ID == event.ID {
+			return
+		}
+	}
+	t.Fatalf("updated event %q should be due for notification, got %v", event.ID, got)
+}

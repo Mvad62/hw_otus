@@ -67,4 +67,13 @@ type Storage interface {
 	Delete(ctx context.Context, id string) error
 	Get(ctx context.Context, id string) (Event, error)
 	ListByDateRange(ctx context.Context, userID string, start, end time.Time) ([]Event, error)
+	// ListDueNotifications возвращает события, для которых пора отправить
+	// уведомление: notify_before задан, момент уведомления (Start-NotifyBefore)
+	// уже наступил и событие ещё не помечено как уведомлённое.
+	ListDueNotifications(ctx context.Context, now time.Time) ([]Event, error)
+	// MarkNotified помечает событие как уведомлённое, чтобы не слать повторно.
+	MarkNotified(ctx context.Context, id string, at time.Time) error
+	// DeleteOlderThan удаляет события, начавшиеся раньше before.
+	// Возвращает количество удалённых записей.
+	DeleteOlderThan(ctx context.Context, before time.Time) (int64, error)
 }

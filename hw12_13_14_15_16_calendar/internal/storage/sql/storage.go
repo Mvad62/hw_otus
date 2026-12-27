@@ -164,7 +164,8 @@ func (s *Storage) Update(ctx context.Context, event storage.Event) error {
 		    start_time    = $4,
 		    duration      = make_interval(secs => $5),
 		    user_id       = $6,
-		    notify_before = make_interval(secs => $7)
+		    notify_before = make_interval(secs => $7),
+		    notified_at   = NULL
 		WHERE id = $1`,
 		event.ID, event.Title, nullableStr(event.Description),
 		event.Start, event.Duration.Seconds(),
@@ -224,6 +225,60 @@ func (s *Storage) ListByDateRange(ctx context.Context, userID string, start, end
 		out = append(out, r.toEvent())
 	}
 	return out, nil
+}
+
+// ListDueNotifications returns events that have notify_before set, whose
+// notification moment (start_time - notify_before) has already arrived and
+// that have not been marked as notified yet.
+func (s *Storage) ListDueNotifications(ctx context.Context, now time.Time) ([]storage.Event, error) {
+	q := fmt.Sprintf(`SELECT %s FROM events
+		WHERE notify_before IS NOT NULL
+		  AND notified_at IS NULL
+		  AND start_time - notify_before <= $1
+		ORDER BY start_time ASC`, selectColumns)
+
+	var rows []eventRow
+	if err := s.db.SelectContext(ctx, &rows, q, now); err != nil {
+		return nil, fmt.Errorf("list due notifications: %w", err)
+	}
+	out := make([]storage.Event, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, r.toEvent())
+	}
+	return out, nil
+}
+
+// MarkNotified marks the event as notified so the scheduler does not send
+// a reminder for it again.
+func (s *Storage) MarkNotified(ctx context.Context, id string, at time.Time) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE events SET notified_at = $2 WHERE id = $1`, id, at)
+	if err != nil {
+		return fmt.Errorf("mark notified: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if affected == 0 {
+		return storage.ErrNotFound
+	}
+	return nil
+}
+
+// DeleteOlderThan removes events that started before before and returns
+// the number of deleted records.
+func (s *Storage) DeleteOlderThan(ctx context.Context, before time.Time) (int64, error) {
+	res, err := s.db.ExecContext(ctx,
+		`DELETE FROM events WHERE start_time < $1`, before)
+	if err != nil {
+		return 0, fmt.Errorf("delete old events: %w", err)
+	}
+	deleted, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("rows affected: %w", err)
+	}
+	return deleted, nil
 }
 
 // assertNoOverlap возвращает storage.ErrDateBusy, если какое-либо событие

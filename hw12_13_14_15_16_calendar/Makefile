@@ -1,4 +1,7 @@
-BIN := "./bin/calendar"
+BIN_DIR := ./bin
+BIN_CALENDAR := "$(BIN_DIR)/calendar"
+BIN_SCHEDULER := "$(BIN_DIR)/calendar_scheduler"
+BIN_SENDER := "$(BIN_DIR)/calendar_sender"
 DOCKER_IMG="calendar:develop"
 
 GIT_HASH := $(shell git log --format="%h" -n 1)
@@ -33,7 +36,7 @@ run-postgres:
 	-e POSTGRES_DB=$(POSTGRES_DB) \
 	-p $(POSTGRES_PORT):5432 \
 	-v postgres-data:/var/lib/postgresql/data \
-	postgres:latest
+	postgres:17
 
 run-rabbit:
 	docker run -d --name $(RABBIT_CONTAINER) \
@@ -44,10 +47,18 @@ run-rabbit:
 	rabbitmq:management
 
 build:
-	go build -v -o $(BIN) -ldflags "$(LDFLAGS)" ./cmd/calendar
+	go build -v -o $(BIN_CALENDAR) -ldflags "$(LDFLAGS)" ./cmd/calendar
+	go build -v -o $(BIN_SCHEDULER) -ldflags "$(LDFLAGS)" ./cmd/calendar_scheduler
+	go build -v -o $(BIN_SENDER) -ldflags "$(LDFLAGS)" ./cmd/calendar_sender
 
 run: build
-	$(BIN) -config ./configs/config.yaml
+	$(BIN_CALENDAR) -config ./configs/config.yaml
+
+run-scheduler: build
+	$(BIN_SCHEDULER) -config ./configs/scheduler_config.yaml
+
+run-sender: build
+	$(BIN_SENDER) -config ./configs/sender_config.yaml
 
 build-img:
 	docker build \
@@ -59,7 +70,7 @@ run-img: build-img
 	docker run $(DOCKER_IMG)
 
 version: build
-	$(BIN) version
+	$(BIN_CALENDAR) version
 
 test:
 	go test -race ./...
@@ -96,4 +107,4 @@ install-lint-deps:
 lint: install-lint-deps
 	golangci-lint run --timeout=2m ./...
 
-.PHONY: build run build-img run-img version test test-integration lint migrate generate install-proto-deps install-lint-deps
+.PHONY: build run run-scheduler run-sender build-img run-img version test test-integration lint migrate generate install-proto-deps install-lint-deps
